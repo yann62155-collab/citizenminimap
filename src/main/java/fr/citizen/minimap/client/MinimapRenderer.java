@@ -35,8 +35,8 @@ final class MinimapRenderer {
 
     /** Nombre de blocs visibles de bord à bord. */
     private static final int TEX = 128;
-    /** Taille de la carte à l'écran (pixels d'interface). */
-    private static final int SIZE = 96;
+    /** Taille de la carte à l'écran (pixels d'interface), réglée par le joueur avec /minimap taille. */
+    private static int size = 96;
     private static final int MARGIN = 6;
     private static final int CACHE = 256;
     private static final int MASK = CACHE - 1;
@@ -211,9 +211,10 @@ final class MinimapRenderer {
         if (mc.options.hideGui || mc.gui.getDebugOverlay().showDebugScreen()) return;
 
         uploadIfNeeded();
+        size = MinimapSettings.taille();
 
         float ease = 1f - (1f - slide) * (1f - slide) * (1f - slide);
-        int boxW = SIZE + 8;
+        int boxW = size + 8;
         int x = g.guiWidth() - MARGIN - boxW + Math.round((1f - ease) * (boxW + MARGIN + 4));
         int y = MARGIN + effectsOffset(player);
 
@@ -223,25 +224,25 @@ final class MinimapRenderer {
         g.fill(x + 1, y + 1, x + boxW - 1, y + boxW - 1, GOLD);
         g.fill(x + 2, y + 2, x + boxW - 2, y + boxW - 2, GOLD_DARK);
         g.fill(x + 3, y + 3, x + boxW - 3, y + boxW - 3, INK);
-        g.blit(TEX_ID, mx, my, SIZE, SIZE, 0f, 0f, TEX, TEX, TEX, TEX);
+        g.blit(TEX_ID, mx, my, size, size, 0f, 0f, TEX, TEX, TEX, TEX);
         corners(g, x, y, boxW);
 
         // Points cardinaux
         Font font = mc.font;
-        smallText(g, font, "N", mx + SIZE / 2 - 1, y - 1, GOLD);
+        smallText(g, font, "N", mx + size / 2 - 1, y - 1, GOLD);
 
-        float scale = SIZE / (float) TEX;
+        float scale = size / (float) TEX;
         double px = player.getX(), pz = player.getZ();
-        int cx = mx + SIZE / 2, cy = my + SIZE / 2;
+        int cx = mx + size / 2, cy = my + size / 2;
 
         // Entreprises
         List<MinimapStatePayload.Marker> markers = MinimapClient.markers;
         List<MinimapStatePayload.Marker> offMap = new ArrayList<>();
-        g.enableScissor(mx, my, mx + SIZE, my + SIZE);
+        g.enableScissor(mx, my, mx + size, my + size);
         for (MinimapStatePayload.Marker m : markers) {
             float rx = (float) ((m.x() + 0.5 - px) * scale);
             float rz = (float) ((m.z() + 0.5 - pz) * scale);
-            if (Math.abs(rx) > SIZE / 2f - 3 || Math.abs(rz) > SIZE / 2f - 3) { offMap.add(m); continue; }
+            if (Math.abs(rx) > size / 2f - 3 || Math.abs(rz) > size / 2f - 3) { offMap.add(m); continue; }
             int sx = cx + Math.round(rx), sy = cy + Math.round(rz);
             marker(g, sx, sy, emblemColor(m.emblem()));
         }
@@ -252,7 +253,7 @@ final class MinimapRenderer {
             int sy = cy + Math.round((float) ((m.z() + 0.5 - pz) * scale));
             String name = m.name().length() > 18 ? m.name().substring(0, 17) + "…" : m.name();
             int w = font.width(name) / 2;
-            int lx = Mth.clamp(sx - w / 2, mx + 1, mx + SIZE - w - 1);
+            int lx = Mth.clamp(sx - w / 2, mx + 1, mx + size - w - 1);
             smallText(g, font, name, lx, sy + 4, 0xFFFFF4D6);
         }
         g.disableScissor();
@@ -260,7 +261,7 @@ final class MinimapRenderer {
         // Entreprises hors du cadre : une petite pointe sur le bord, dans leur direction
         for (MinimapStatePayload.Marker m : offMap) {
             double dx = m.x() + 0.5 - px, dz = m.z() + 0.5 - pz;
-            double k = (SIZE / 2.0 - 2) / Math.max(Math.abs(dx), Math.abs(dz));
+            double k = (size / 2.0 - 2) / Math.max(Math.abs(dx), Math.abs(dz));
             int sx = cx + (int) Math.round(dx * k), sy = cy + (int) Math.round(dz * k);
             int c = emblemColor(m.emblem());
             g.fill(sx - 1, sy - 1, sx + 2, sy + 2, INK);

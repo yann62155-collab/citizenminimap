@@ -60,3 +60,7 @@ Un nom de zone peut contenir des espaces et des accents. Une zone rectangle l'em
 ## Entreprise absente de la carte ?
 
 Une entreprise n'a une position que si son patron a posé au moins un coffre d'entreprise. `/cminimap entreprise liste` affiche en bas les entreprises **sans position** : place-toi devant le bâtiment et clique sur le nom pour la poser (son emblème est repris de Citizen Economy).
+
+## Taille de la carte (chaque joueur)
+
+`/minimap taille petite | moyenne | grande | tresgrande` ou `/minimap taille <64-192>`. Le réglage est gardé sur le PC du joueur (`config/citizenminimap-client.json`).
