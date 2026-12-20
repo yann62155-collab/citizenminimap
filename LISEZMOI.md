@@ -64,3 +64,13 @@ Une entreprise n'a une position que si son patron a posé au moins un coffre d'e
 ## Taille de la carte (chaque joueur)
 
 `/minimap taille petite | moyenne | grande | tresgrande` ou `/minimap taille <64-192>`. Le réglage est gardé sur le PC du joueur (`config/citizenminimap-client.json`).
+
+## WorldGuard
+
+Le mod lit les régions WorldGuard (port NeoForge « WorldGuard Ported » ou plugin sur serveur hybride) directement dans les fichiers `regions.yml`. Il n'a pas besoin de WorldGuard pour fonctionner.
+
+- **Entreprises** : une entreprise sans coffre d'entreprise est placée au centre de la région WorldGuard dont le nom contient son nom ou son matricule (ex. `taverne_du_dragon`, `e-0003`). S'il y en a plusieurs, la plus petite (le bâtiment) est prise.
+- Région au nom différent : `/cminimap entreprise region <région> <entreprise>` (et `delier` pour annuler).
+- **Zones** : `/cminimap zone region spawn Spawn` affiche la carte dans la région `spawn`, et suit ses limites si elle est redéfinie.
+- `/cminimap worldguard` : fichiers trouvés, régions lues et entreprises reliées.
+- Pour couper la détection par nom : `"worldguard": false` dans `config/citizenminimap.json`.

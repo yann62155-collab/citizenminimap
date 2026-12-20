@@ -29,7 +29,9 @@ import java.util.Locale;
  *   entreprise embleme <CODE> <nom>       -> change l'emblème d'une entreprise posée à la main
  *   entreprise supprimer <nom>            -> retire (ou masque une entreprise détectée)
  *   entreprise afficher <nom>             -> ré-affiche une entreprise masquée
- *   entreprise liste | ici | recharger
+ *   zone region <région> <nom>            -> la zone suit une région WorldGuard
+ *   entreprise region <région> <nom>      -> force la région WorldGuard d'une entreprise
+ *   entreprise delier <nom> | liste | worldguard | ici | recharger
  */
 final class MinimapCommands {
     private MinimapCommands() {}
@@ -51,6 +53,22 @@ final class MinimapCommands {
         for (EconomyLink.Entreprise e : MinimapServer.sansPosition()) n.add(e.nom());
         return SharedSuggestionProvider.suggest(n, b);
     };
+
+    private static final SuggestionProvider<CommandSourceStack> REGIONS = (ctx, b) -> {
+        List<String> n = new ArrayList<>();
+        for (WorldGuardLink.Region r : MinimapServer.regions()) n.add(r.id());
+        return SharedSuggestionProvider.suggest(n, b);
+    };
+
+    private static final SuggestionProvider<CommandSourceStack> CONNUES = (ctx, b) -> {
+        List<String> n = new ArrayList<>();
+        for (MinimapServer.Repere r : MinimapServer.tous()) n.add(r.nom());
+        for (EconomyLink.Entreprise e : MinimapServer.sansPosition()) n.add(e.nom());
+        return SharedSuggestionProvider.suggest(n, b);
+    };
+
+    private static final SuggestionProvider<CommandSourceStack> LIEES =
+            (ctx, b) -> SharedSuggestionProvider.suggest(MinimapConfig.get().regionsEntreprises.keySet(), b);
 
     private static final SuggestionProvider<CommandSourceStack> MASQUEES =
             (ctx, b) -> SharedSuggestionProvider.suggest(MinimapConfig.get().masquees, b);
@@ -74,6 +92,10 @@ final class MinimapCommands {
                                                         .then(Commands.argument("z2", IntegerArgumentType.integer())
                                                                 .then(Commands.argument("nom", StringArgumentType.greedyString())
                                                                         .executes(MinimapCommands::zoneCoins)))))))
+                        .then(Commands.literal("region")
+                                .then(Commands.argument("region", StringArgumentType.word()).suggests(REGIONS)
+                                        .then(Commands.argument("nom", StringArgumentType.greedyString())
+                                                .executes(MinimapCommands::zoneRegion))))
                         .then(Commands.literal("supprimer")
                                 .then(Commands.argument("nom", StringArgumentType.greedyString()).suggests(ZONES)
                                         .executes(MinimapCommands::zoneSupprimer)))
@@ -92,7 +114,15 @@ final class MinimapCommands {
                         .then(Commands.literal("afficher")
                                 .then(Commands.argument("nom", StringArgumentType.greedyString()).suggests(MASQUEES)
                                         .executes(MinimapCommands::entAfficher)))
+                        .then(Commands.literal("region")
+                                .then(Commands.argument("region", StringArgumentType.word()).suggests(REGIONS)
+                                        .then(Commands.argument("nom", StringArgumentType.greedyString()).suggests(CONNUES)
+                                                .executes(MinimapCommands::entRegion))))
+                        .then(Commands.literal("delier")
+                                .then(Commands.argument("nom", StringArgumentType.greedyString()).suggests(LIEES)
+                                        .executes(MinimapCommands::entDelier)))
                         .then(Commands.literal("liste").executes(MinimapCommands::entListe)))
+                .then(Commands.literal("worldguard").executes(MinimapCommands::worldguard))
                 .then(Commands.literal("ici").executes(MinimapCommands::ici))
                 .then(Commands.literal("recharger").executes(MinimapCommands::recharger)));
     }
@@ -140,6 +170,26 @@ final class MinimapCommands {
         MinimapServer.changed();
         ok(c, (remplace ? "Zone remplacée : " : "Zone créée : ") + z.decrire());
         return 1;
+    }
+
+    private static int zoneRegion(CommandContext<CommandSourceStack> c) {
+        String id = StringArgumentType.getString(c, "region");
+        WorldGuardLink.Region r = region(id);
+        if (r == null) {
+            err(c, "Région WorldGuard « " + id + " » introuvable. /cminimap worldguard pour voir celles qui sont lues.");
+            return 0;
+        }
+        MinimapConfig.Zone z = new MinimapConfig.Zone();
+        z.nom = StringArgumentType.getString(c, "nom").trim();
+        z.dimension = r.dimension();
+        z.region = r.id();
+        z.minX = r.minX(); z.minZ = r.minZ(); z.maxX = r.maxX(); z.maxZ = r.maxZ();
+        return sauverZone(c, z);
+    }
+
+    private static WorldGuardLink.Region region(String id) {
+        for (WorldGuardLink.Region r : MinimapServer.regions()) if (r.id().equalsIgnoreCase(id)) return r;
+        return null;
     }
 
     private static int zoneSupprimer(CommandContext<CommandSourceStack> c) {
@@ -206,6 +256,55 @@ final class MinimapCommands {
         return 0;
     }
 
+    private static int entRegion(CommandContext<CommandSourceStack> c) {
+        String id = StringArgumentType.getString(c, "region");
+        String nom = StringArgumentType.getString(c, "nom").trim();
+        if (region(id) == null) {
+            err(c, "Région WorldGuard « " + id + " » introuvable. /cminimap worldguard pour voir celles qui sont lues.");
+            return 0;
+        }
+        MinimapConfig cfg = MinimapConfig.get();
+        cfg.regionsEntreprises.keySet().removeIf(k -> k.equalsIgnoreCase(nom));
+        cfg.regionsEntreprises.put(nom, id);
+        cfg.masquees.removeIf(m -> m.equalsIgnoreCase(nom));
+        MinimapConfig.save();
+        MinimapServer.refreshNow();
+        ok(c, "« " + nom + " » est placée au centre de la région « " + id + " » (mise à jour dans quelques secondes).");
+        return 1;
+    }
+
+    private static int entDelier(CommandContext<CommandSourceStack> c) {
+        String nom = StringArgumentType.getString(c, "nom").trim();
+        if (MinimapConfig.get().regionsEntreprises.keySet().removeIf(k -> k.equalsIgnoreCase(nom))) {
+            MinimapConfig.save();
+            MinimapServer.refreshNow();
+            ok(c, "« " + nom + " » n'est plus liée à une région forcée.");
+            return 1;
+        }
+        err(c, "« " + nom + " » n'a pas de région forcée.");
+        return 0;
+    }
+
+    private static int worldguard(CommandContext<CommandSourceStack> c) {
+        titre(c, "WorldGuard");
+        MinimapConfig cfg = MinimapConfig.get();
+        ligne(c, "État : " + WorldGuardLink.etat() + (cfg.worldguard ? "" : " (détection désactivée dans la config)"));
+        for (java.nio.file.Path f : WorldGuardLink.fichiers()) ligne(c, "Fichier : " + f);
+        List<WorldGuardLink.Region> rg = MinimapServer.regions();
+        int n = 0;
+        for (WorldGuardLink.Region r : rg) {
+            if (n++ >= 40) { ligne(c, "… et " + (rg.size() - 40) + " autres"); break; }
+            String ent = "";
+            for (MinimapServer.Repere p : MinimapServer.tous()) {
+                if (MinimapServer.source(p.nom()).contains("« " + r.id() + " »")) ent = " → " + p.nom();
+            }
+            ligne(c, r.id() + " (" + r.dimension() + ", centre " + r.centreX() + " " + r.centreZ() + ")" + ent);
+        }
+        ligne(c, "Une région dont le nom contient le nom ou le matricule d'une entreprise la place sur la carte.");
+        ligne(c, "Sinon : /cminimap entreprise region <région> <entreprise>");
+        return rg.size();
+    }
+
     private static int entSupprimer(CommandContext<CommandSourceStack> c) {
         String nom = StringArgumentType.getString(c, "nom").trim();
         MinimapConfig cfg = MinimapConfig.get();
@@ -244,12 +343,12 @@ final class MinimapCommands {
         for (MinimapServer.Repere r : list) {
             MinimapConfig.Zone z = cfg.zoneEn(r.dimension(), r.x() + 0.5, r.z() + 0.5);
             ligne(c, r.nom() + (r.embleme().isEmpty() ? "" : " [" + r.embleme() + "]") + " — " + r.x() + " " + r.z()
-                    + (z == null ? " (hors des zones, invisible)" : " (" + z.nom + ")"));
+                    + (z == null ? " (hors des zones, invisible)" : " (" + z.nom + ")") + " · " + MinimapServer.source(r.nom()));
         }
         List<EconomyLink.Entreprise> manquantes = MinimapServer.sansPosition();
         if (!manquantes.isEmpty()) {
-            titre(c, "Sans position (" + manquantes.size() + ") — aucun coffre d'entreprise posé");
-            ligne(c, "Va devant l'entreprise et clique sur son nom :");
+            titre(c, "Sans position (" + manquantes.size() + ") — ni coffre d'entreprise, ni région WorldGuard à son nom");
+            ligne(c, "Va devant l'entreprise et clique sur son nom, ou : /cminimap entreprise region <région> <entreprise>");
             for (EconomyLink.Entreprise e : manquantes) {
                 String cmd = "/cminimap entreprise ajouter " + e.nom();
                 c.getSource().sendSuccess(() -> Component.literal("  ➤ " + e.nom()
@@ -290,8 +389,10 @@ final class MinimapCommands {
         ligne(c, "/cminimap zone supprimer <nom> | zone liste");
         ligne(c, "/cminimap entreprise ajouter <nom> — place une entreprise ici");
         ligne(c, "/cminimap entreprise embleme <CODE> <nom> | supprimer | afficher | liste");
-        ligne(c, "/cminimap ici | recharger");
-        ligne(c, "Les entreprises de Citizen Economy apparaissent seules là où sont leurs coffres d'entreprise.");
+        ligne(c, "/cminimap zone region <région> <nom> — carte dans une région WorldGuard (suit ses limites)");
+        ligne(c, "/cminimap entreprise region <région> <entreprise> | delier <entreprise>");
+        ligne(c, "/cminimap worldguard | ici | recharger");
+        ligne(c, "Les entreprises apparaissent seules : coffres d'entreprise, sinon région WorldGuard à leur nom ou matricule.");
         return 1;
     }
 

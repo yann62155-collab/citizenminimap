@@ -24,6 +24,8 @@ public final class MinimapConfig {
         /** true = tout le monde (dimension) compte comme zone, sinon le rectangle ci-dessous. */
         public boolean mondeEntier;
         public int minX, minZ, maxX, maxZ;
+        /** Si non vide : la zone suit cette région WorldGuard (ses limites sont mises à jour toutes seules). */
+        public String region = "";
 
         public boolean contient(String dim, double x, double z) {
             if (!dimension.equals(dim)) return false;
@@ -33,6 +35,8 @@ public final class MinimapConfig {
 
         public String decrire() {
             if (mondeEntier) return nom + " : tout le monde " + dimension;
+            if (region != null && !region.isEmpty())
+                return nom + " : région WorldGuard « " + region + " » (" + minX + " " + minZ + " à " + maxX + " " + maxZ + ")";
             return nom + " : " + dimension + " de " + minX + " " + minZ + " à " + maxX + " " + maxZ;
         }
     }
@@ -49,6 +53,10 @@ public final class MinimapConfig {
     public List<Repere> entreprises = new ArrayList<>();
     /** Noms d'entreprises détectées automatiquement mais que les admins ont retirées de la carte. */
     public List<String> masquees = new ArrayList<>();
+    /** Liens forcés entreprise -> région WorldGuard, quand le nom de la région ne ressemble pas à celui de l'entreprise. */
+    public java.util.Map<String, String> regionsEntreprises = new java.util.LinkedHashMap<>();
+    /** Détection des entreprises par les régions WorldGuard (nom ou matricule de l'entreprise dans le nom de la région). */
+    public boolean worldguard = true;
     /** Distance (en blocs) en dessous de laquelle deux coffres d'une même entreprise forment un seul repère. */
     public int regroupement = 48;
 
@@ -74,6 +82,8 @@ public final class MinimapConfig {
                     if (c.zones == null) c.zones = new ArrayList<>();
                     if (c.entreprises == null) c.entreprises = new ArrayList<>();
                     if (c.masquees == null) c.masquees = new ArrayList<>();
+                    if (c.regionsEntreprises == null) c.regionsEntreprises = new java.util.LinkedHashMap<>();
+                    for (Zone z : c.zones) if (z.region == null) z.region = "";
                     if (c.regroupement <= 0) c.regroupement = 48;
                     current = c;
                 }
@@ -111,6 +121,11 @@ public final class MinimapConfig {
         // Les rectangles passent avant les mondes entiers (une zone précise l'emporte).
         for (Zone zo : zones) if (!zo.mondeEntier && zo.contient(dim, x, z)) return zo;
         for (Zone zo : zones) if (zo.mondeEntier && zo.contient(dim, x, z)) return zo;
+        return null;
+    }
+
+    public String regionForcee(String entreprise) {
+        for (var e : regionsEntreprises.entrySet()) if (e.getKey().equalsIgnoreCase(entreprise)) return e.getValue();
         return null;
     }
 

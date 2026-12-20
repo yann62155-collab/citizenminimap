@@ -29,7 +29,7 @@ final class EconomyLink {
     record Coffre(String entreprise, String embleme, String dimension, int x, int z) {}
 
     /** Une entreprise ouverte (active ou suspendue), avec ou sans coffre. */
-    record Entreprise(String nom, String embleme) {}
+    record Entreprise(String nom, String embleme, String matricule) {}
 
     /** Résultat d'une lecture : coffres placés + liste de toutes les entreprises ouvertes. */
     record Lecture(List<Coffre> coffres, List<Entreprise> entreprises) {}
@@ -60,8 +60,8 @@ final class EconomyLink {
                         }
                     }
                     try (ResultSet rs = s.executeQuery(
-                            "SELECT name, COALESCE(emblem,'') FROM companies WHERE status IN ('ACTIVE','SUSPENDED') ORDER BY name")) {
-                        while (rs.next()) ents.add(new Entreprise(rs.getString(1), rs.getString(2)));
+                            "SELECT name, COALESCE(emblem,''), COALESCE(matricule,'') FROM companies WHERE status IN ('ACTIVE','SUSPENDED') ORDER BY name")) {
+                        while (rs.next()) ents.add(new Entreprise(rs.getString(1), rs.getString(2), rs.getString(3)));
                     }
                 }
             }

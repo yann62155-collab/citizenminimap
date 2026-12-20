@@ -25,6 +25,10 @@ public final class MinimapServer {
     private static volatile List<Repere> auto = List.of();
     /** Entreprises ouvertes de Citizen Economy (pour repérer celles qui n'ont pas encore de position). */
     private static volatile List<EconomyLink.Entreprise> connues = List.of();
+    /** Régions WorldGuard lues au dernier passage. */
+    private static volatile List<WorldGuardLink.Region> regions = List.of();
+    /** D'où vient chaque repère automatique (« coffres » / « région xxx »), pour /cminimap entreprise liste. */
+    private static volatile java.util.Map<String, String> sources = java.util.Map.of();
     private static volatile int version = 0;
     private static ScheduledExecutorService worker;
     private static MinecraftServer server;
@@ -68,9 +72,54 @@ public final class MinimapServer {
         MinecraftServer s = server;
         if (s == null) return;
         try {
+            MinimapConfig cfg = MinimapConfig.get();
             EconomyLink.Lecture lecture = EconomyLink.lire(s);
             connues = List.copyOf(lecture.entreprises());
-            List<Repere> fresh = regrouper(lecture.coffres(), MinimapConfig.get().regroupement);
+            List<WorldGuardLink.Region> rg = WorldGuardLink.lire(s);
+            regions = List.copyOf(rg);
+            java.util.Map<String, String> src = new java.util.HashMap<>();
+
+            List<Repere> fresh = regrouper(lecture.coffres(), cfg.regroupement);
+            for (Repere r : fresh) src.put(r.nom().toLowerCase(java.util.Locale.ROOT), "coffres d'entreprise");
+
+            // Entreprises sans coffre : on cherche une région WorldGuard à leur nom (ou forcée par un admin).
+            for (EconomyLink.Entreprise e : lecture.entreprises()) {
+                String key = e.nom().toLowerCase(java.util.Locale.ROOT);
+                String forcee = cfg.regionForcee(e.nom());
+                if (src.containsKey(key) && forcee == null) continue;
+                if (forcee == null && !cfg.worldguard) continue;
+                WorldGuardLink.Region best = null;
+                for (WorldGuardLink.Region r : rg) {
+                    boolean ok = forcee != null ? r.id().equalsIgnoreCase(forcee)
+                            : WorldGuardLink.correspond(r.id(), e.nom(), e.matricule());
+                    if (!ok) continue;
+                    long area = (long) (r.maxX() - r.minX() + 1) * (r.maxZ() - r.minZ() + 1);
+                    long bestArea = best == null ? Long.MAX_VALUE : (long) (best.maxX() - best.minX() + 1) * (best.maxZ() - best.minZ() + 1);
+                    if (area < bestArea) best = r; // la plus petite = le bâtiment, pas le quartier
+                }
+                if (best == null) continue;
+                if (forcee != null) fresh.removeIf(r -> r.nom().equalsIgnoreCase(e.nom()));
+                fresh.add(new Repere(e.nom(), e.embleme(), best.dimension(), best.centreX(), best.centreZ()));
+                src.put(key, "région WorldGuard « " + best.id() + " »");
+            }
+            sources = src;
+
+            // Zones liées à une région : on suit ses limites.
+            boolean zonesChangees = false;
+            for (MinimapConfig.Zone z : cfg.zones) {
+                if (z.region == null || z.region.isEmpty()) continue;
+                for (WorldGuardLink.Region r : rg) {
+                    if (!r.id().equalsIgnoreCase(z.region) || !r.dimension().equals(z.dimension)) continue;
+                    if (z.minX != r.minX() || z.minZ != r.minZ() || z.maxX != r.maxX() || z.maxZ != r.maxZ()) {
+                        z.minX = r.minX(); z.minZ = r.minZ(); z.maxX = r.maxX(); z.maxZ = r.maxZ();
+                        zonesChangees = true;
+                    }
+                }
+            }
+            if (zonesChangees) {
+                MinimapConfig.save();
+                version++;
+            }
             if (!fresh.equals(auto)) {
                 auto = fresh;
                 version++;
@@ -135,6 +184,15 @@ public final class MinimapServer {
             if (!ok) out.add(e);
         }
         return out;
+    }
+
+    static List<WorldGuardLink.Region> regions() {
+        return regions;
+    }
+
+    static String source(String nom) {
+        String s = sources.get(nom.toLowerCase(java.util.Locale.ROOT));
+        return s == null ? "posée à la main" : s;
     }
 
     /** Emblème connu dans Citizen Economy pour ce nom, ou "". */
