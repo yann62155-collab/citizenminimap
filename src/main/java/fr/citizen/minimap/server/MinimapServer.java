@@ -79,10 +79,31 @@ public final class MinimapServer {
             regions = List.copyOf(rg);
             java.util.Map<String, String> src = new java.util.HashMap<>();
 
-            List<Repere> fresh = regrouper(lecture.coffres(), cfg.regroupement);
-            for (Repere r : fresh) src.put(r.nom().toLowerCase(java.util.Locale.ROOT), "coffres d'entreprise");
+            List<Repere> fresh = new ArrayList<>();
 
-            // Entreprises sans coffre : on cherche une région WorldGuard à leur nom (ou forcée par un admin).
+            // 1) Bâtiments Citizen Patron (/patron) : reliés par matricule, position la plus sûre.
+            for (PatronLink.Batiment b : PatronLink.lire(s)) {
+                EconomyLink.Entreprise ent = null;
+                for (EconomyLink.Entreprise e : lecture.entreprises()) {
+                    if (!b.matricule().isEmpty() && e.matricule().equalsIgnoreCase(b.matricule())) { ent = e; break; }
+                }
+                if (ent == null && !lecture.entreprises().isEmpty()) continue; // entreprise fermée ou supprimée
+                String nom = ent != null ? ent.nom() : (b.entreprise().isEmpty() ? b.nom() : b.entreprise());
+                String key = nom.toLowerCase(java.util.Locale.ROOT);
+                if (src.containsKey(key)) continue; // plusieurs bâtiments : on garde le premier
+                fresh.add(new Repere(nom, ent != null ? ent.embleme() : "", b.dimension(), b.centreX(), b.centreZ()));
+                src.put(key, "bâtiment /patron « " + b.nom() + " »");
+            }
+
+            // 2) Coffres d'entreprise, pour celles qui n'ont pas de bâtiment /patron.
+            for (Repere r : regrouper(lecture.coffres(), cfg.regroupement)) {
+                String key = r.nom().toLowerCase(java.util.Locale.ROOT);
+                if (src.containsKey(key) && !src.get(key).equals("coffres d'entreprise")) continue;
+                fresh.add(r);
+                src.put(key, "coffres d'entreprise");
+            }
+
+            // 3) Entreprises sans bâtiment ni coffre : on cherche une région WorldGuard à leur nom (ou forcée par un admin).
             for (EconomyLink.Entreprise e : lecture.entreprises()) {
                 String key = e.nom().toLowerCase(java.util.Locale.ROOT);
                 String forcee = cfg.regionForcee(e.nom());

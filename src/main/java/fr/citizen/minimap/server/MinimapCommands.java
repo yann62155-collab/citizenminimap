@@ -286,7 +286,8 @@ final class MinimapCommands {
     }
 
     private static int worldguard(CommandContext<CommandSourceStack> c) {
-        titre(c, "WorldGuard");
+        titre(c, "Sources des entreprises");
+        ligne(c, "Citizen Patron : " + PatronLink.etat());
         MinimapConfig cfg = MinimapConfig.get();
         ligne(c, "État : " + WorldGuardLink.etat() + (cfg.worldguard ? "" : " (détection désactivée dans la config)"));
         for (java.nio.file.Path f : WorldGuardLink.fichiers()) ligne(c, "Fichier : " + f);
@@ -347,7 +348,7 @@ final class MinimapCommands {
         }
         List<EconomyLink.Entreprise> manquantes = MinimapServer.sansPosition();
         if (!manquantes.isEmpty()) {
-            titre(c, "Sans position (" + manquantes.size() + ") — ni coffre d'entreprise, ni région WorldGuard à son nom");
+            titre(c, "Sans position (" + manquantes.size() + ") — ni bâtiment /patron, ni coffre, ni région WorldGuard");
             ligne(c, "Va devant l'entreprise et clique sur son nom, ou : /cminimap entreprise region <région> <entreprise>");
             for (EconomyLink.Entreprise e : manquantes) {
                 String cmd = "/cminimap entreprise ajouter " + e.nom();
@@ -392,7 +393,7 @@ final class MinimapCommands {
         ligne(c, "/cminimap zone region <région> <nom> — carte dans une région WorldGuard (suit ses limites)");
         ligne(c, "/cminimap entreprise region <région> <entreprise> | delier <entreprise>");
         ligne(c, "/cminimap worldguard | ici | recharger");
-        ligne(c, "Les entreprises apparaissent seules : coffres d'entreprise, sinon région WorldGuard à leur nom ou matricule.");
+        ligne(c, "Les entreprises apparaissent seules : bâtiment /patron, sinon coffres d'entreprise, sinon région WorldGuard à leur nom.");
         return 1;
     }
 

@@ -74,3 +74,12 @@ Le mod lit les régions WorldGuard (port NeoForge « WorldGuard Ported » ou plu
 - **Zones** : `/cminimap zone region spawn Spawn` affiche la carte dans la région `spawn`, et suit ses limites si elle est redéfinie.
 - `/cminimap worldguard` : fichiers trouvés, régions lues et entreprises reliées.
 - Pour couper la détection par nom : `"worldguard": false` dans `config/citizenminimap.json`.
+
+## Ordre de détection des entreprises
+
+1. **Bâtiment Citizen Patron** (`/patron`) : relié à l'entreprise par son matricule, l'entreprise est placée au centre du bâtiment.
+2. **Coffres d'entreprise** de Citizen Economy.
+3. **Région WorldGuard** à son nom ou matricule (ou forcée avec `/cminimap entreprise region`).
+4. **Posée à la main** avec `/cminimap entreprise ajouter`.
+
+`/cminimap entreprise liste` indique d'où vient chaque position ; `/cminimap worldguard` montre ce qui est lu.
