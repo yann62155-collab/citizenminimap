@@ -10,7 +10,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
@@ -44,6 +46,12 @@ final class MinimapCommands {
         return SharedSuggestionProvider.suggest(n, b);
     };
 
+    private static final SuggestionProvider<CommandSourceStack> SANS_POSITION = (ctx, b) -> {
+        List<String> n = new ArrayList<>();
+        for (EconomyLink.Entreprise e : MinimapServer.sansPosition()) n.add(e.nom());
+        return SharedSuggestionProvider.suggest(n, b);
+    };
+
     private static final SuggestionProvider<CommandSourceStack> MASQUEES =
             (ctx, b) -> SharedSuggestionProvider.suggest(MinimapConfig.get().masquees, b);
 
@@ -72,7 +80,7 @@ final class MinimapCommands {
                         .then(Commands.literal("liste").executes(MinimapCommands::zoneListe)))
                 .then(Commands.literal("entreprise")
                         .then(Commands.literal("ajouter")
-                                .then(Commands.argument("nom", StringArgumentType.greedyString())
+                                .then(Commands.argument("nom", StringArgumentType.greedyString()).suggests(SANS_POSITION)
                                         .executes(MinimapCommands::entAjouter)))
                         .then(Commands.literal("embleme")
                                 .then(Commands.argument("code", StringArgumentType.word())
@@ -167,6 +175,7 @@ final class MinimapCommands {
         cfg.masquees.removeIf(m -> m.equalsIgnoreCase(nom));
         MinimapConfig.Repere r = new MinimapConfig.Repere();
         r.nom = nom;
+        r.embleme = MinimapServer.emblemeDe(nom);
         r.dimension = p.level().dimension().location().toString();
         r.x = p.getBlockX();
         r.z = p.getBlockZ();
@@ -236,6 +245,20 @@ final class MinimapCommands {
             MinimapConfig.Zone z = cfg.zoneEn(r.dimension(), r.x() + 0.5, r.z() + 0.5);
             ligne(c, r.nom() + (r.embleme().isEmpty() ? "" : " [" + r.embleme() + "]") + " — " + r.x() + " " + r.z()
                     + (z == null ? " (hors des zones, invisible)" : " (" + z.nom + ")"));
+        }
+        List<EconomyLink.Entreprise> manquantes = MinimapServer.sansPosition();
+        if (!manquantes.isEmpty()) {
+            titre(c, "Sans position (" + manquantes.size() + ") — aucun coffre d'entreprise posé");
+            ligne(c, "Va devant l'entreprise et clique sur son nom :");
+            for (EconomyLink.Entreprise e : manquantes) {
+                String cmd = "/cminimap entreprise ajouter " + e.nom();
+                c.getSource().sendSuccess(() -> Component.literal("  ➤ " + e.nom()
+                                + (e.embleme().isEmpty() ? "" : " [" + e.embleme() + "]"))
+                        .withStyle(st -> st.withColor(ChatFormatting.AQUA).withUnderlined(true)
+                                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, cmd))
+                                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                                        Component.literal("Placer « " + e.nom() + " » à ta position")))), false);
+            }
         }
         if (!cfg.masquees.isEmpty()) ligne(c, "Masquées : " + String.join(", ", cfg.masquees));
         return list.size();

@@ -8,7 +8,7 @@ Mini-carte du royaume, en haut à droite de l'écran. Elle ne s'affiche **que da
 ## Ce que fait la carte
 
 - Terrain dessiné comme une carte Minecraft (relief, profondeur de l'eau), nord en haut, flèche du joueur qui tourne avec son regard.
-- **Entreprises placées automatiquement** : le mod lit la base de Citizen Economy et met chaque entreprise active là où son patron a posé ses coffres d'entreprise. Plusieurs coffres proches = un seul repère.
+- **Entreprises placées automatiquement** : le mod lit la base de Citizen Economy et met chaque entreprise active ou suspendue là où son patron a posé ses coffres d'entreprise. Plusieurs coffres proches = un seul repère.
 - Couleur du repère selon l'emblème : FOR orange, MEN bois, TAV/RES rouge, POT violet, POI bleu, BAN jaune, ACA bleu royal.
 - Une entreprise hors du cadre apparaît comme une petite pointe sur le bord, dans sa direction.
 - Sous la carte : nom de la zone, coordonnées, et les 4 entreprises les plus proches avec leur distance.
@@ -56,3 +56,7 @@ Un nom de zone peut contenir des espaces et des accents. Une zone rectangle l'em
 
 - `config/citizenminimap.json` : zones, entreprises posées à la main, entreprises masquées, distance de regroupement des coffres (`regroupement`, 48 blocs par défaut).
 - Les entreprises détectées sont relues toutes les 30 secondes dans `world/citizeneconomy/citizeneconomy.db` (lecture seule). Sans Citizen Economy, seules les entreprises posées à la main apparaissent.
+
+## Entreprise absente de la carte ?
+
+Une entreprise n'a une position que si son patron a posé au moins un coffre d'entreprise. `/cminimap entreprise liste` affiche en bas les entreprises **sans position** : place-toi devant le bâtiment et clique sur le nom pour la poser (son emblème est repris de Citizen Economy).

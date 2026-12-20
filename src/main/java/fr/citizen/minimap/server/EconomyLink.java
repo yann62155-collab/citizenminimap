@@ -19,7 +19,7 @@ import java.util.Properties;
 
 /**
  * Lecture (seule) de la base de Citizen Economy pour trouver où sont les entreprises.
- * Une entreprise est placée là où son patron a posé ses coffres d'entreprise.
+ * Une entreprise (active ou suspendue) est placée là où son patron a posé ses coffres d'entreprise.
  * Si Citizen Economy n'est pas installé, on renvoie simplement une liste vide.
  */
 final class EconomyLink {
@@ -28,28 +28,40 @@ final class EconomyLink {
     /** Un coffre d'entreprise active. */
     record Coffre(String entreprise, String embleme, String dimension, int x, int z) {}
 
+    /** Une entreprise ouverte (active ou suspendue), avec ou sans coffre. */
+    record Entreprise(String nom, String embleme) {}
+
+    /** Résultat d'une lecture : coffres placés + liste de toutes les entreprises ouvertes. */
+    record Lecture(List<Coffre> coffres, List<Entreprise> entreprises) {}
+
     private static Driver driver;
 
-    static List<Coffre> lireCoffres(MinecraftServer server) {
+    static Lecture lire(MinecraftServer server) {
         Path dir = server.getWorldPath(LevelResource.ROOT).resolve("citizeneconomy");
         Path db = dir.resolve("citizeneconomy.db");
         List<Coffre> out = new ArrayList<>();
-        if (!Files.exists(db)) return out;
+        List<Entreprise> ents = new ArrayList<>();
+        Lecture lecture = new Lecture(out, ents);
+        if (!Files.exists(db)) return lecture;
         try {
             Driver d = driver(dir.resolve("lib").resolve("sqlite-jdbc.jar"));
-            if (d == null) return out;
+            if (d == null) return lecture;
             try (Connection c = d.connect("jdbc:sqlite:" + db.toAbsolutePath(), new Properties())) {
-                if (c == null) return out;
+                if (c == null) return lecture;
                 try (Statement s = c.createStatement()) {
                     s.execute("PRAGMA busy_timeout=3000");
                     s.execute("PRAGMA query_only=ON");
                     try (ResultSet rs = s.executeQuery(
                             "SELECT c.name, COALESCE(c.emblem,''), ch.dimension, ch.x, ch.z "
                                     + "FROM company_chests ch JOIN companies c ON c.id = ch.company_id "
-                                    + "WHERE c.status = 'ACTIVE'")) {
+                                    + "WHERE c.status IN ('ACTIVE','SUSPENDED')")) {
                         while (rs.next()) {
                             out.add(new Coffre(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5)));
                         }
+                    }
+                    try (ResultSet rs = s.executeQuery(
+                            "SELECT name, COALESCE(emblem,'') FROM companies WHERE status IN ('ACTIVE','SUSPENDED') ORDER BY name")) {
+                        while (rs.next()) ents.add(new Entreprise(rs.getString(1), rs.getString(2)));
                     }
                 }
             }
@@ -57,7 +69,7 @@ final class EconomyLink {
             // Table absente (ancienne version de Citizen Economy), base verrouillée... on réessaiera plus tard.
             CitizenMinimap.LOGGER.debug("Lecture des entreprises impossible pour l'instant : {}", t.toString());
         }
-        return out;
+        return lecture;
     }
 
     private static synchronized Driver driver(Path jar) {

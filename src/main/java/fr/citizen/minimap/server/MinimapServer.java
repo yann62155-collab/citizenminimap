@@ -23,6 +23,8 @@ public final class MinimapServer {
     record Repere(String nom, String embleme, String dimension, int x, int z) {}
 
     private static volatile List<Repere> auto = List.of();
+    /** Entreprises ouvertes de Citizen Economy (pour repérer celles qui n'ont pas encore de position). */
+    private static volatile List<EconomyLink.Entreprise> connues = List.of();
     private static volatile int version = 0;
     private static ScheduledExecutorService worker;
     private static MinecraftServer server;
@@ -66,7 +68,9 @@ public final class MinimapServer {
         MinecraftServer s = server;
         if (s == null) return;
         try {
-            List<Repere> fresh = regrouper(EconomyLink.lireCoffres(s), MinimapConfig.get().regroupement);
+            EconomyLink.Lecture lecture = EconomyLink.lire(s);
+            connues = List.copyOf(lecture.entreprises());
+            List<Repere> fresh = regrouper(lecture.coffres(), MinimapConfig.get().regroupement);
             if (!fresh.equals(auto)) {
                 auto = fresh;
                 version++;
@@ -117,6 +121,26 @@ public final class MinimapServer {
             list.add(new Repere(m.nom, m.embleme == null ? "" : m.embleme, m.dimension, m.x, m.z));
         }
         return list;
+    }
+
+    /** Entreprises de Citizen Economy sans aucun coffre ni repère posé à la main : invisibles sur la carte. */
+    static List<EconomyLink.Entreprise> sansPosition() {
+        List<Repere> placees = tous();
+        MinimapConfig cfg = MinimapConfig.get();
+        List<EconomyLink.Entreprise> out = new ArrayList<>();
+        for (EconomyLink.Entreprise e : connues) {
+            if (cfg.estMasquee(e.nom())) continue;
+            boolean ok = false;
+            for (Repere r : placees) if (r.nom().equalsIgnoreCase(e.nom())) { ok = true; break; }
+            if (!ok) out.add(e);
+        }
+        return out;
+    }
+
+    /** Emblème connu dans Citizen Economy pour ce nom, ou "". */
+    static String emblemeDe(String nom) {
+        for (EconomyLink.Entreprise e : connues) if (e.nom().equalsIgnoreCase(nom)) return e.embleme();
+        return "";
     }
 
     // ------------------------------------------------------------------ tick
