@@ -1,0 +1,156 @@
+package fr.citizen.minimap.server;
+
+import fr.citizen.minimap.CitizenMinimap;
+import fr.citizen.minimap.network.MinimapStatePayload;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Décide qui voit la carte, et avec quelles entreprises. */
+public final class MinimapServer {
+    private MinimapServer() {}
+
+    /** Un repère prêt à envoyer, avec sa dimension. */
+    record Repere(String nom, String embleme, String dimension, int x, int z) {}
+
+    private static volatile List<Repere> auto = List.of();
+    private static volatile int version = 0;
+    private static ScheduledExecutorService worker;
+    private static MinecraftServer server;
+
+    /** Dernier état envoyé à chaque joueur ("" = carte retirée). */
+    private static final Map<UUID, String> SENT = new HashMap<>();
+
+    // ------------------------------------------------------------------ cycle de vie
+
+    static void start(MinecraftServer s) {
+        server = s;
+        MinimapConfig.load();
+        SENT.clear();
+        worker = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "CitizenMinimap-entreprises");
+            t.setDaemon(true);
+            return t;
+        });
+        // Les entreprises sont relues toutes les 30 s : un nouveau coffre d'entreprise apparaît vite sur la carte.
+        worker.scheduleWithFixedDelay(MinimapServer::refreshAuto, 2, 30, TimeUnit.SECONDS);
+    }
+
+    static void stop() {
+        if (worker != null) worker.shutdownNow();
+        worker = null;
+        server = null;
+        SENT.clear();
+        auto = List.of();
+    }
+
+    static void refreshNow() {
+        if (worker != null) worker.execute(MinimapServer::refreshAuto);
+    }
+
+    /** À appeler après toute modification de la config par commande. */
+    static void changed() {
+        version++;
+    }
+
+    private static void refreshAuto() {
+        MinecraftServer s = server;
+        if (s == null) return;
+        try {
+            List<Repere> fresh = regrouper(EconomyLink.lireCoffres(s), MinimapConfig.get().regroupement);
+            if (!fresh.equals(auto)) {
+                auto = fresh;
+                version++;
+            }
+        } catch (Throwable t) {
+            CitizenMinimap.LOGGER.warn("Rafraîchissement des entreprises impossible", t);
+        }
+    }
+
+    /** Plusieurs coffres proches d'une même entreprise = un seul repère, placé au milieu. */
+    static List<Repere> regrouper(List<EconomyLink.Coffre> coffres, int distance) {
+        List<Repere> out = new ArrayList<>();
+        List<int[]> sommes = new ArrayList<>(); // x, z, nombre
+        List<EconomyLink.Coffre> tetes = new ArrayList<>();
+        long d2 = (long) distance * distance;
+        for (EconomyLink.Coffre c : coffres) {
+            int found = -1;
+            for (int i = 0; i < tetes.size(); i++) {
+                EconomyLink.Coffre h = tetes.get(i);
+                int[] s = sommes.get(i);
+                if (!h.entreprise().equals(c.entreprise()) || !h.dimension().equals(c.dimension())) continue;
+                long cx = s[0] / s[2], cz = s[1] / s[2];
+                long dx = c.x() - cx, dz = c.z() - cz;
+                if (dx * dx + dz * dz <= d2) { found = i; break; }
+            }
+            if (found < 0) {
+                tetes.add(c);
+                sommes.add(new int[]{c.x(), c.z(), 1});
+            } else {
+                int[] s = sommes.get(found);
+                s[0] += c.x(); s[1] += c.z(); s[2]++;
+            }
+        }
+        for (int i = 0; i < tetes.size(); i++) {
+            EconomyLink.Coffre h = tetes.get(i);
+            int[] s = sommes.get(i);
+            out.add(new Repere(h.entreprise(), h.embleme() == null ? "" : h.embleme(), h.dimension(), s[0] / s[2], s[1] / s[2]));
+        }
+        return out;
+    }
+
+    /** Toutes les entreprises connues : détectées (sauf masquées) + posées à la main. */
+    static List<Repere> tous() {
+        MinimapConfig cfg = MinimapConfig.get();
+        List<Repere> list = new ArrayList<>();
+        for (Repere r : auto) if (!cfg.estMasquee(r.nom())) list.add(r);
+        for (MinimapConfig.Repere m : cfg.entreprises) {
+            list.add(new Repere(m.nom, m.embleme == null ? "" : m.embleme, m.dimension, m.x, m.z));
+        }
+        return list;
+    }
+
+    // ------------------------------------------------------------------ tick
+
+    static void tick(MinecraftServer s) {
+        MinimapConfig cfg = MinimapConfig.get();
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+            if (p.connection == null || !p.connection.hasChannel(MinimapStatePayload.TYPE)) continue;
+            String dim = p.level().dimension().location().toString();
+            MinimapConfig.Zone zone = p.isSpectator() ? null : cfg.zoneEn(dim, p.getX(), p.getZ());
+            String key = zone == null ? "" : zone.nom + "#" + version;
+            String last = SENT.get(p.getUUID());
+            if (key.equals(last)) continue;
+            SENT.put(p.getUUID(), key);
+            PacketDistributor.sendToPlayer(p, zone == null ? MinimapStatePayload.hidden() : payload(zone));
+        }
+    }
+
+    private static MinimapStatePayload payload(MinimapConfig.Zone zone) {
+        List<MinimapStatePayload.Marker> markers = new ArrayList<>();
+        for (Repere r : tous()) {
+            if (zone.contient(r.dimension(), r.x() + 0.5, r.z() + 0.5)) {
+                markers.add(new MinimapStatePayload.Marker(r.nom(), r.embleme(), r.x(), r.z()));
+            }
+        }
+        return new MinimapStatePayload(zone.nom, markers);
+    }
+
+    static void forget(UUID id) {
+        SENT.remove(id);
+    }
+
+    static String zoneDe(ServerPlayer p) {
+        MinimapConfig.Zone z = MinimapConfig.get().zoneEn(p.level().dimension().location().toString(), p.getX(), p.getZ());
+        return z == null ? null : z.nom;
+    }
+}

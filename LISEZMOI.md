@@ -1,0 +1,58 @@
+# Citizen Minimap
+
+Mini-carte du royaume, en haut à droite de l'écran. Elle ne s'affiche **que dans les zones choisies par les admins** (le spawn et l'Académie) et se retire en glissant dès que le joueur part dans le monde.
+
+- NeoForge 21.1.215, Minecraft 1.21.1, Java 21
+- À mettre dans le dossier `mods` du serveur **et** dans Citizen Updater (joueurs PC). Les joueurs sans le mod peuvent se connecter, ils n'ont simplement pas de carte.
+
+## Ce que fait la carte
+
+- Terrain dessiné comme une carte Minecraft (relief, profondeur de l'eau), nord en haut, flèche du joueur qui tourne avec son regard.
+- **Entreprises placées automatiquement** : le mod lit la base de Citizen Economy et met chaque entreprise active là où son patron a posé ses coffres d'entreprise. Plusieurs coffres proches = un seul repère.
+- Couleur du repère selon l'emblème : FOR orange, MEN bois, TAV/RES rouge, POT violet, POI bleu, BAN jaune, ACA bleu royal.
+- Une entreprise hors du cadre apparaît comme une petite pointe sur le bord, dans sa direction.
+- Sous la carte : nom de la zone, coordonnées, et les 4 entreprises les plus proches avec leur distance.
+- La carte se décale toute seule sous les icônes d'effets de potion, et se cache avec F1 / F3.
+
+## Mise en place (admins, niveau OP 2)
+
+Placez-vous au centre du spawn puis :
+
+```
+/cminimap zone rayon 150 Spawn
+```
+
+Puis à l'Académie :
+
+```
+/cminimap zone rayon 80 Académie
+```
+
+Si le spawn ou l'Académie est un monde à part (Citizen Mondes), placez-vous dedans et faites :
+
+```
+/cminimap zone monde Spawn
+```
+
+## Commandes
+
+| Commande | Effet |
+|---|---|
+| `/cminimap zone rayon <blocs> <nom>` | Carré autour de vous |
+| `/cminimap zone coins <x1> <z1> <x2> <z2> <nom>` | Rectangle précis |
+| `/cminimap zone monde <nom>` | Tout le monde où vous êtes |
+| `/cminimap zone supprimer <nom>` / `zone liste` | Gérer les zones |
+| `/cminimap entreprise ajouter <nom>` | Pose une entreprise à votre position (en plus de la détection auto) |
+| `/cminimap entreprise embleme <CODE> <nom>` | Emblème d'une entreprise posée à la main |
+| `/cminimap entreprise supprimer <nom>` | Retire / masque une entreprise |
+| `/cminimap entreprise afficher <nom>` | Ré-affiche une entreprise masquée |
+| `/cminimap entreprise liste` | Toutes les entreprises et leur zone |
+| `/cminimap ici` | Dit dans quelle zone vous êtes |
+| `/cminimap recharger` | Relit la config et les entreprises |
+
+Un nom de zone peut contenir des espaces et des accents. Une zone rectangle l'emporte sur une zone « monde entier ».
+
+## Fichiers
+
+- `config/citizenminimap.json` : zones, entreprises posées à la main, entreprises masquées, distance de regroupement des coffres (`regroupement`, 48 blocs par défaut).
+- Les entreprises détectées sont relues toutes les 30 secondes dans `world/citizeneconomy/citizeneconomy.db` (lecture seule). Sans Citizen Economy, seules les entreprises posées à la main apparaissent.
