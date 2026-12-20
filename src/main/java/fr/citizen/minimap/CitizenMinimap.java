@@ -2,7 +2,9 @@ package fr.citizen.minimap;
 
 import fr.citizen.minimap.network.MinimapNetwork;
 import fr.citizen.minimap.server.MinimapServerEvents;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -22,5 +24,6 @@ public class CitizenMinimap {
     public CitizenMinimap(IEventBus modBus, ModContainer container) {
         modBus.addListener(MinimapNetwork::register);
         NeoForge.EVENT_BUS.register(MinimapServerEvents.class);
+        if (FMLEnvironment.dist == Dist.CLIENT) fr.citizen.minimap.client.MinimapClientSetup.init(container);
     }
 }

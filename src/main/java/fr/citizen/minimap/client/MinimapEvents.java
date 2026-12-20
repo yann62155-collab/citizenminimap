@@ -14,6 +14,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 
 public final class MinimapEvents {
     private MinimapEvents() {}
@@ -38,38 +41,43 @@ public final class MinimapEvents {
             MinimapRenderer.tick();
         }
 
-        /** /minimap taille <petite|moyenne|grande|64-192> : chaque joueur règle sa carte, enregistré sur son PC. */
+        /** /minimap : ouvre les réglages. /minimap taille <...> reste possible pour aller vite. */
         @SubscribeEvent
         public static void commands(RegisterClientCommandsEvent event) {
             event.getDispatcher().register(Commands.literal("minimap")
-                    .executes(c -> info())
+                    .executes(c -> ouvrir())
+                    .then(Commands.literal("reglages").executes(c -> ouvrir()))
                     .then(Commands.literal("taille")
-                            .executes(c -> info())
+                            .executes(c -> ouvrir())
                             .then(Commands.literal("petite").executes(c -> taille(72)))
-                            .then(Commands.literal("moyenne").executes(c -> taille(MinimapSettings.DEFAUT)))
+                            .then(Commands.literal("moyenne").executes(c -> taille(96)))
                             .then(Commands.literal("grande").executes(c -> taille(140)))
-                            .then(Commands.literal("tresgrande").executes(c -> taille(MinimapSettings.MAX)))
-                            .then(Commands.argument("pixels", IntegerArgumentType.integer(MinimapSettings.MIN, MinimapSettings.MAX))
+                            .then(Commands.literal("tresgrande").executes(c -> taille(MinimapSettings.TAILLE_MAX)))
+                            .then(Commands.argument("pixels", IntegerArgumentType.integer(MinimapSettings.TAILLE_MIN, MinimapSettings.TAILLE_MAX))
                                     .executes(c -> taille(IntegerArgumentType.getInteger(c, "pixels"))))));
+        }
+
+        private static int ouvrir() {
+            Minecraft mc = Minecraft.getInstance();
+            mc.tell(() -> mc.setScreen(new MinimapSettingsScreen(null)));
+            return 1;
         }
 
         private static int taille(int t) {
             MinimapSettings.taille(t);
-            message("Taille de la mini-carte : " + MinimapSettings.taille() + " (de "
-                    + MinimapSettings.MIN + " à " + MinimapSettings.MAX + ").", ChatFormatting.GREEN);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) mc.player.displayClientMessage(Component.literal("Taille de la mini-carte : "
+                    + MinimapSettings.taille() + " px").withStyle(ChatFormatting.GREEN), false);
             return 1;
         }
 
-        private static int info() {
-            message("Mini-carte : taille " + MinimapSettings.taille()
-                    + ". /minimap taille petite | moyenne | grande | tresgrande | <" + MinimapSettings.MIN + "-" + MinimapSettings.MAX + ">",
-                    ChatFormatting.GOLD);
-            return 1;
-        }
-
-        private static void message(String s, ChatFormatting color) {
-            if (Minecraft.getInstance().player != null)
-                Minecraft.getInstance().player.displayClientMessage(Component.literal(s).withStyle(color), false);
+        /** Bouton « Mini-carte... » dans le menu Options du jeu. */
+        @SubscribeEvent
+        public static void options(ScreenEvent.Init.Post event) {
+            if (!(event.getScreen() instanceof OptionsScreen screen)) return;
+            event.addListener(Button.builder(Component.literal("Mini-carte..."),
+                            b -> Minecraft.getInstance().setScreen(new MinimapSettingsScreen(screen)))
+                    .bounds(6, 6, 90, 20).build());
         }
 
         @SubscribeEvent

@@ -61,9 +61,16 @@ Un nom de zone peut contenir des espaces et des accents. Une zone rectangle l'em
 
 Une entreprise n'a une position que si son patron a posé au moins un coffre d'entreprise. `/cminimap entreprise liste` affiche en bas les entreprises **sans position** : place-toi devant le bâtiment et clique sur le nom pour la poser (son emblème est repris de Citizen Economy).
 
-## Taille de la carte (chaque joueur)
+## Réglages (chaque joueur)
 
-`/minimap taille petite | moyenne | grande | tresgrande` ou `/minimap taille <64-192>`. Le réglage est gardé sur le PC du joueur (`config/citizenminimap-client.json`).
+**Options → Mini-carte...** (bouton en haut à gauche du menu Options), ou **Mods → Citizen Minimap → Configurer**, ou `/minimap`.
+
+- Curseurs : **taille** (64 à 192 px), **zoom** (64 à 256 blocs visibles), **opacité**, **hauteur**
+- Position à droite / à gauche, noms sur la carte, liste des entreprises, coordonnées
+- Aperçu en direct pendant le réglage, bouton « Par défaut »
+- Raccourci : `/minimap taille petite | moyenne | grande | tresgrande | <64-192>`
+
+Les réglages sont gardés sur le PC du joueur (`config/citizenminimap-client.json`).
 
 ## WorldGuard
 

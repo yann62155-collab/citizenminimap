@@ -1,6 +1,7 @@
 package fr.citizen.minimap.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 import fr.citizen.minimap.CitizenMinimap;
 import fr.citizen.minimap.network.MinimapStatePayload;
@@ -33,12 +34,12 @@ import java.util.List;
 final class MinimapRenderer {
     private MinimapRenderer() {}
 
-    /** Nombre de blocs visibles de bord à bord. */
-    private static final int TEX = 128;
+    /** Nombre de blocs visibles de bord à bord (zoom réglé par le joueur). */
+    private static int TEX = 128;
     /** Taille de la carte à l'écran (pixels d'interface), réglée par le joueur avec /minimap taille. */
     private static int size = 96;
     private static final int MARGIN = 6;
-    private static final int CACHE = 256;
+    private static final int CACHE = 512;
     private static final int MASK = CACHE - 1;
 
     private static final int GOLD = 0xFFC9A24A;
@@ -82,7 +83,9 @@ final class MinimapRenderer {
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
         if (player == null || level == null) return;
-        if (!MinimapClient.active() && slide <= 0f) return;
+        boolean preview = mc.screen instanceof MinimapSettingsScreen;
+        if (!MinimapClient.active() && slide <= 0f && !preview) return;
+        TEX = MinimapSettings.get().zoom;
 
         if (level != lastLevel) {
             java.util.Arrays.fill(TAG, NONE);
@@ -95,7 +98,7 @@ final class MinimapRenderer {
         int x0 = centerX - half, z0 = centerZ - half;
 
         // 1) colonnes jamais lues (en partant du centre vers l'extérieur pour que l'essentiel apparaisse d'abord)
-        int budget = 2400;
+        int budget = 3000;
         for (int ring = 0; ring <= half && budget > 0; ring++) {
             for (int dz = -ring; dz <= ring && budget > 0; dz++) {
                 for (int dx = -ring; dx <= ring && budget > 0; dx++) {
@@ -109,7 +112,7 @@ final class MinimapRenderer {
         }
 
         // 2) relecture continue des colonnes déjà connues (blocs posés / cassés)
-        for (int n = 0; n < 512; n++) {
+        for (int n = 0; n < 640; n++) {
             refreshCursor = (refreshCursor + 1) % (TEX * TEX);
             int wx = x0 + refreshCursor % TEX, wz = z0 + refreshCursor / TEX;
             sample(level, player, wx, wz, index(wx, wz));
@@ -198,10 +201,10 @@ final class MinimapRenderer {
 
     static void render(GuiGraphics g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        if (player == null || mc.level == null) return;
+        if (mc.player == null || mc.level == null) return;
+        if (mc.screen instanceof MinimapSettingsScreen) return; // l'écran de réglages dessine son propre aperçu
 
-        // Animation : la carte glisse depuis la droite en entrant, et repart en sortant.
+        // Animation : la carte glisse depuis le bord en entrant, et repart en sortant.
         long now = System.nanoTime();
         float dt = lastFrame == 0 ? 0f : Math.min(0.1f, (now - lastFrame) / 1_000_000_000f);
         lastFrame = now;
@@ -209,52 +212,76 @@ final class MinimapRenderer {
         slide = target > slide ? Math.min(target, slide + dt * 3.5f) : Math.max(target, slide - dt * 3.5f);
         if (slide <= 0f) return;
         if (mc.options.hideGui || mc.gui.getDebugOverlay().showDebugScreen()) return;
+        draw(g, delta.getGameTimeDeltaPartialTick(true), slide, MinimapClient.zone, MinimapClient.markers);
+    }
 
+    /** Aperçu dans l'écran de réglages : toujours affiché, même hors du spawn. */
+    static void renderPreview(GuiGraphics g, float partialTick) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        String zone = MinimapClient.active() ? MinimapClient.zone : "Aperçu";
+        draw(g, partialTick, 1f, zone, MinimapClient.markers);
+    }
+
+    private static int alpha(int argb, float a) {
+        int al = Math.round(((argb >>> 24) & 0xFF) * a);
+        return (al << 24) | (argb & 0xFFFFFF);
+    }
+
+    private static void draw(GuiGraphics g, float partialTick, float anim, String zone,
+                             List<MinimapStatePayload.Marker> markers) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        MinimapSettings.Data cfg = MinimapSettings.get();
+        size = cfg.taille;
+        TEX = cfg.zoom;
+        float op = cfg.opacite / 100f;
         uploadIfNeeded();
-        size = MinimapSettings.taille();
 
-        float ease = 1f - (1f - slide) * (1f - slide) * (1f - slide);
+        float ease = 1f - (1f - anim) * (1f - anim) * (1f - anim);
         int boxW = size + 8;
-        int x = g.guiWidth() - MARGIN - boxW + Math.round((1f - ease) * (boxW + MARGIN + 4));
-        int y = MARGIN + effectsOffset(player);
+        int hidden = Math.round((1f - ease) * (boxW + MARGIN + 4));
+        int x = cfg.gauche ? MARGIN - hidden : g.guiWidth() - MARGIN - boxW + hidden;
+        int y = MARGIN + cfg.decalage + (cfg.gauche ? 0 : effectsOffset(player));
 
-        // Cadre : encre, or, filet sombre, puis la carte.
+        int ink = alpha(INK, op), gold = alpha(GOLD, op), goldDark = alpha(GOLD_DARK, op);
         int mx = x + 4, my = y + 4;
-        g.fill(x, y, x + boxW, y + boxW, INK);
-        g.fill(x + 1, y + 1, x + boxW - 1, y + boxW - 1, GOLD);
-        g.fill(x + 2, y + 2, x + boxW - 2, y + boxW - 2, GOLD_DARK);
-        g.fill(x + 3, y + 3, x + boxW - 3, y + boxW - 3, INK);
+        g.fill(x, y, x + boxW, y + boxW, ink);
+        g.fill(x + 1, y + 1, x + boxW - 1, y + boxW - 1, gold);
+        g.fill(x + 2, y + 2, x + boxW - 2, y + boxW - 2, goldDark);
+        g.fill(x + 3, y + 3, x + boxW - 3, y + boxW - 3, ink);
+        RenderSystem.enableBlend();
+        RenderSystem.setShaderColor(1f, 1f, 1f, op);
         g.blit(TEX_ID, mx, my, size, size, 0f, 0f, TEX, TEX, TEX, TEX);
-        corners(g, x, y, boxW);
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        corners(g, x, y, boxW, op);
 
-        // Points cardinaux
         Font font = mc.font;
-        smallText(g, font, "N", mx + size / 2 - 1, y - 1, GOLD);
+        smallText(g, font, "N", mx + size / 2 - 1, y - 1, gold);
 
         float scale = size / (float) TEX;
         double px = player.getX(), pz = player.getZ();
         int cx = mx + size / 2, cy = my + size / 2;
 
         // Entreprises
-        List<MinimapStatePayload.Marker> markers = MinimapClient.markers;
         List<MinimapStatePayload.Marker> offMap = new ArrayList<>();
         g.enableScissor(mx, my, mx + size, my + size);
         for (MinimapStatePayload.Marker m : markers) {
             float rx = (float) ((m.x() + 0.5 - px) * scale);
             float rz = (float) ((m.z() + 0.5 - pz) * scale);
             if (Math.abs(rx) > size / 2f - 3 || Math.abs(rz) > size / 2f - 3) { offMap.add(m); continue; }
-            int sx = cx + Math.round(rx), sy = cy + Math.round(rz);
-            marker(g, sx, sy, emblemColor(m.emblem()));
+            marker(g, cx + Math.round(rx), cy + Math.round(rz), emblemColor(m.emblem()));
         }
-        // Noms par-dessus les repères, en petit
-        for (MinimapStatePayload.Marker m : markers) {
-            if (offMap.contains(m)) continue;
-            int sx = cx + Math.round((float) ((m.x() + 0.5 - px) * scale));
-            int sy = cy + Math.round((float) ((m.z() + 0.5 - pz) * scale));
-            String name = m.name().length() > 18 ? m.name().substring(0, 17) + "…" : m.name();
-            int w = font.width(name) / 2;
-            int lx = Mth.clamp(sx - w / 2, mx + 1, mx + size - w - 1);
-            smallText(g, font, name, lx, sy + 4, 0xFFFFF4D6);
+        if (cfg.noms) {
+            for (MinimapStatePayload.Marker m : markers) {
+                if (offMap.contains(m)) continue;
+                int sx = cx + Math.round((float) ((m.x() + 0.5 - px) * scale));
+                int sy = cy + Math.round((float) ((m.z() + 0.5 - pz) * scale));
+                String name = m.name().length() > 18 ? m.name().substring(0, 17) + "…" : m.name();
+                int w = font.width(name) / 2;
+                int lx = Mth.clamp(sx - w / 2, mx + 1, mx + size - w - 1);
+                smallText(g, font, name, lx, sy + 4, 0xFFFFF4D6);
+            }
         }
         g.disableScissor();
 
@@ -263,48 +290,47 @@ final class MinimapRenderer {
             double dx = m.x() + 0.5 - px, dz = m.z() + 0.5 - pz;
             double k = (size / 2.0 - 2) / Math.max(Math.abs(dx), Math.abs(dz));
             int sx = cx + (int) Math.round(dx * k), sy = cy + (int) Math.round(dz * k);
-            int c = emblemColor(m.emblem());
             g.fill(sx - 1, sy - 1, sx + 2, sy + 2, INK);
-            g.fill(sx, sy, sx + 1, sy + 1, c);
+            g.fill(sx, sy, sx + 1, sy + 1, emblemColor(m.emblem()));
         }
 
         // Le joueur : une flèche qui tourne avec son regard (nord en haut)
-        float yaw = player.getViewYRot(delta.getGameTimeDeltaPartialTick(true));
+        float yaw = player.getViewYRot(partialTick);
         g.pose().pushPose();
         g.pose().translate(cx + 0.5f, cy + 0.5f, 0f);
         g.pose().mulPose(Axis.ZP.rotationDegrees(yaw + 180f));
         arrow(g);
         g.pose().popPose();
 
-        // Bandeau : nom de la zone + coordonnées
+        // Bandeau : nom de la zone (+ coordonnées)
         int by = y + boxW + 1;
-        String zone = MinimapClient.zone;
-        String coords = "X " + player.getBlockX() + "  Z " + player.getBlockZ();
-        g.fill(x, by, x + boxW, by + 21, INK);
-        g.fill(x + 1, by + 1, x + boxW - 1, by + 20, 0xE0241A10);
-        g.fill(x + 1, by + 1, x + boxW - 1, by + 2, GOLD_DARK);
+        int bh = cfg.coordonnees ? 21 : 13;
+        g.fill(x, by, x + boxW, by + bh, ink);
+        g.fill(x + 1, by + 1, x + boxW - 1, by + bh - 1, alpha(0xE0241A10, op));
+        g.fill(x + 1, by + 1, x + boxW - 1, by + 2, goldDark);
         String title = font.plainSubstrByWidth(zone, boxW - 6);
         g.drawString(font, title, x + (boxW - font.width(title)) / 2, by + 3, GOLD, true);
-        smallTextCentered(g, font, coords, x + boxW / 2, by + 13, PARCHMENT);
+        if (cfg.coordonnees) {
+            smallTextCentered(g, font, "X " + player.getBlockX() + "  Z " + player.getBlockZ(), x + boxW / 2, by + 13, PARCHMENT);
+        }
 
         // Les entreprises les plus proches, avec la distance
+        if (!cfg.liste) return;
         List<MinimapStatePayload.Marker> sorted = new ArrayList<>(markers);
         sorted.sort((a, b) -> Double.compare(dist2(a, px, pz), dist2(b, px, pz)));
-        int ly = by + 22;
+        int ly = by + bh + 1;
         int shown = Math.min(4, sorted.size());
-        if (shown > 0) {
-            g.fill(x, ly, x + boxW, ly + 3 + shown * 9, INK);
-            g.fill(x + 1, ly, x + boxW - 1, ly + 2 + shown * 9, 0xD0241A10);
-            for (int i = 0; i < shown; i++) {
-                MinimapStatePayload.Marker m = sorted.get(i);
-                int rowY = ly + 2 + i * 9;
-                int d = (int) Math.sqrt(dist2(m, px, pz));
-                String dist = d + " m";
-                g.fill(x + 4, rowY + 2, x + 8, rowY + 6, emblemColor(m.emblem()));
-                int maxName = boxW - 18 - font.width(dist) / 2;
-                smallText(g, font, trimHalf(font, m.name(), maxName), x + 11, rowY + 2, PARCHMENT);
-                smallText(g, font, dist, x + boxW - 4 - font.width(dist) / 2, rowY + 2, GOLD);
-            }
+        if (shown == 0) return;
+        g.fill(x, ly, x + boxW, ly + 3 + shown * 9, ink);
+        g.fill(x + 1, ly, x + boxW - 1, ly + 2 + shown * 9, alpha(0xD0241A10, op));
+        for (int i = 0; i < shown; i++) {
+            MinimapStatePayload.Marker m = sorted.get(i);
+            int rowY = ly + 2 + i * 9;
+            String dist = (int) Math.sqrt(dist2(m, px, pz)) + " m";
+            g.fill(x + 4, rowY + 2, x + 8, rowY + 6, emblemColor(m.emblem()));
+            int maxName = boxW - 18 - font.width(dist) / 2;
+            smallText(g, font, trimHalf(font, m.name(), maxName), x + 11, rowY + 2, PARCHMENT);
+            smallText(g, font, dist, x + boxW - 4 - font.width(dist) / 2, rowY + 2, GOLD);
         }
     }
 
@@ -331,6 +357,10 @@ final class MinimapRenderer {
     }
 
     private static void uploadIfNeeded() {
+        if (texture != null && texture.getPixels() != null && texture.getPixels().getWidth() != TEX) {
+            texture.close();
+            texture = null;
+        }
         if (texture == null) {
             texture = new DynamicTexture(TEX, TEX, true);
             Minecraft.getInstance().getTextureManager().register(TEX_ID, texture);
@@ -354,11 +384,11 @@ final class MinimapRenderer {
 
     // ------------------------------------------------------------------ petits dessins
 
-    private static void corners(GuiGraphics g, int x, int y, int w) {
+    private static void corners(GuiGraphics g, int x, int y, int w, float op) {
         int[][] pts = {{x, y}, {x + w - 4, y}, {x, y + w - 4}, {x + w - 4, y + w - 4}};
         for (int[] p : pts) {
-            g.fill(p[0], p[1], p[0] + 4, p[1] + 4, GOLD);
-            g.fill(p[0] + 1, p[1] + 1, p[0] + 3, p[1] + 3, 0xFF8E1B1B);
+            g.fill(p[0], p[1], p[0] + 4, p[1] + 4, alpha(GOLD, op));
+            g.fill(p[0] + 1, p[1] + 1, p[0] + 3, p[1] + 3, alpha(0xFF8E1B1B, op));
         }
     }
 
